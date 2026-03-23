@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TERMINAL HACKER v2.0</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap');
+
+:root {
+  --green: #33ff33;
+  --green-dim: #1d8c1d;
+  --green-bright: #88ff88;
+  --bg: #080808;
+  --scanline: rgba(0,0,0,0.18);
+  --glow: 0 0 8px #33ff33, 0 0 20px #33ff3355;
+  --glow-dim: 0 0 5px #33ff3377;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--green);
+  font-family: 'Share Tech Mono', monospace;
+  overflow: hidden;
+  height: 100vh;
+  width: 100vw;
+  cursor: none;
+}
+
+/* CRT scanlines */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, var(--scanline) 2px, var(--scanline) 4px);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* CRT vignette */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.85) 100%);
+  pointer-events: none;
+  z-index: 9998;
+}
+
+@keyframes flicker {
+  0%, 92%, 100% { opacity: 1; }
+  93% { opacity: 0.88; }
+  94% { opacity: 1; }
+  96% { opacity: 0.94; }
+}
+
+#crt { animation: flicker 10s infinite; height: 100vh; width: 100vw; position: relative; }
+
+.screen { position: absolute; inset: 0; display: none; justify-content: center; align-items: center; flex-direction: column; }
+.screen.active { display: flex; }
+
+h1 {
+  font-family: 'VT323', monospace;
+  font-size: 4.5rem;
+  text-shadow: var(--glow);
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+/* ── MENU ── */
+#menu { text-align: center; gap: 12px; }
+
+.tagline {
+  color: var(--green-dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.35em;
+  margin-top: -6px;
+}
+
+.ascii-pre {
+  font-family: 'VT323', monospace;
+  font-size: 1rem;
+  color: var(--green-dim);
+  text-shadow: var(--glow-dim);
+  line-height: 1.15;
+  margin-bottom: 6px;
+}
+
+.menu-btns { display: flex; gap: 16px; margin-top: 22px; }
+
+button {
+  background: transparent;
+  border: 1px solid var(--green);
+  color: var(--green);
+  padding: 9px 28px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.95rem;
+  cursor: pointer;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  transition: background 0.1s, box-shadow 0.1s;
+  text-shadow: var(--glow-dim);
+  box-shadow: 0 0 4px #33ff3322, inset 0 0 4px #33ff3311;
+}
+button:hover { background: #33ff3318; box-shadow: var(--glow), inset 0 0 8px #33ff3820; }
+button:active { background: #33ff3830; }
+
+.menu-hint { margin-top: 28px; color: var(--green-dim); font-size: 0.72rem; letter-spacing: 0.2em; }
+
+/* ── HUD ── */
+.hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 18px;
+  border-bottom: 1px solid #1a4a1a;
+  background: #050505;
+  flex-shrink: 0;
+}
+
+.hud-item { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.hud-label { font-size: 0.58rem; letter-spacing: 0.35em; color: var(--green-dim); }
+.hud-value { font-family: 'VT323', monospace; font-size: 1.75rem; text-shadow: var(--glow-dim); min-width: 55px; text-align: center; }
+.hud-value.danger  { color: #ff4444; text-shadow: 0 0 10px #ff444488; }
+.hud-value.warning { color: #ffaa00; text-shadow: 0 0 8px  #ffaa0077; }
+
+.lives { display: flex; gap: 7px; font-size: 1.1rem; }
+.life { transition: opacity 0.3s, filter 0.3s; }
+.life.dead { opacity: 0.12; filter: grayscale(1); }
+
+/* ── Timer bar ── */
+.timer-bar-wrap { height: 3px; background: #1a3a1a; flex-shrink: 0; }
+.timer-bar { height: 100%; background: var(--green); box-shadow: var(--glow); transition: background 0.3s; width: 100%; }
+.timer-bar.warning { background: #ffaa00; box-shadow: 0 0 8px #ffaa00; }
+.timer-bar.danger  { background: #ff3333; box-shadow: 0 0 10px #ff3333; }
+
+/* ── GAME ── */
+#game { flex-direction: column; align-items: stretch; }
+
+#terminal {
+  flex: 1;
+  padding: 14px 18px;
+  overflow-y: auto;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  scrollbar-width: thin;
+  scrollbar-color: var(--green-dim) transparent;
+}
+#terminal::-webkit-scrollbar { width: 3px; }
+#terminal::-webkit-scrollbar-thumb { background: var(--green-dim); }
+
+.line { margin: 1px 0; }
+.line.sys     { color: var(--green-dim); }
+.line.ok      { color: #44ff44; text-shadow: var(--glow-dim); }
+.line.err     { color: #ff4444; text-shadow: 0 0 6px #ff444466; }
+.line.chal    { color: var(--green-bright); text-shadow: var(--glow); font-size: 1.08rem; margin: 6px 0 2px; letter-spacing: 0.04em; }
+.line.hint    { color: #555; font-size: 0.78rem; }
+.line.lvlup   { color: #ffff33; text-shadow: 0 0 12px #ffff33; text-align: center; letter-spacing: 0.5em; margin: 6px 0; }
+.line.combo   { color: #ffaa00; text-shadow: 0 0 6px #ffaa0066; }
+.line.sep     { color: #1a4a1a; }
+.line.typed   { color: #669966; }
+
+#inputArea {
+  border-top: 1px solid #1a4a1a;
+  padding: 9px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  background: #050505;
+}
+.prompt-char { color: var(--green-bright); text-shadow: var(--glow-dim); font-size: 0.95rem; flex-shrink: 0; white-space: nowrap; }
+#input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--green);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.95rem;
+  outline: none;
+  caret-color: var(--green);
+  text-shadow: var(--glow-dim);
+}
+.hint-key { font-size: 0.65rem; color: #334433; border: 1px solid #1a3a1a; padding: 2px 6px; flex-shrink: 0; white-space: nowrap; }
+
+/* ── GAME OVER ── */
+#gameOver { text-align: center; gap: 14px; }
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px 30px;
+  margin: 16px 0;
+  text-align: center;
+}
+.stat-label { color: var(--green-dim); font-size: 0.72rem; letter-spacing: 0.2em; }
+.stat-value { font-family: 'VT323', monospace; font-size: 1.8rem; text-shadow: var(--glow-dim); }
+
+/* ── HIGH SCORES ── */
+#highScores { text-align: center; gap: 14px; }
+.scores-table { border-collapse: collapse; margin: 8px auto; }
+.scores-table th { color: var(--green-dim); font-size: 0.68rem; letter-spacing: 0.3em; border-bottom: 1px solid #1a4a1a; padding: 4px 18px 8px; }
+.scores-table td { padding: 4px 18px; font-size: 0.88rem; }
+.scores-table .rank { color: var(--green-dim); }
+.scores-table tr.top td { color: var(--green-bright); text-shadow: var(--glow-dim); }
+
+/* ── BOOT ── */
+#boot { align-items: flex-start; padding: 24px 28px; font-size: 0.85rem; }
+#bootText { line-height: 1.85; white-space: pre; }
+
+/* ── Flash overlay ── */
+#flash { position: fixed; inset: 0; pointer-events: none; z-index: 500; opacity: 0; transition: opacity 0.15s; }
+
+/* ── Combo popup ── */
+#comboPopup {
+  position: fixed; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'VT323', monospace; font-size: 3.5rem;
+  color: #ffaa00; text-shadow: 0 0 25px #ffaa00;
+  pointer-events: none; opacity: 0; z-index: 600;
+}
+@keyframes comboAnim {
+  0%   { opacity: 1; transform: translate(-50%,-50%) scale(0.4); }
+  45%  { opacity: 1; transform: translate(-50%,-60%) scale(1.2); }
+  100% { opacity: 0; transform: translate(-50%,-85%) scale(0.9); }
+}
+.combo-show { animation: comboAnim 0.9s forwards; }
+
+/* ── CRT glitch ── */
+@keyframes glitch {
+  0%   { transform: translate(0) skewX(0); filter: none; }
+  15%  { transform: translate(-4px, 1px) skewX(-1.5deg); filter: hue-rotate(80deg); }
+  30%  { transform: translate(4px,-1px) skewX(1deg); }
+  45%  { transform: translate(-2px, 2px); filter: hue-rotate(160deg); }
+  60%  { transform: translate(2px,-2px); filter: none; }
+  100% { transform: translate(0); }
+}
+@keyframes shake {
+  0%,100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+.do-glitch { animation: glitch 0.35s; }
+
+/* ── Custom cursor ── */
+#cur {
+  position: fixed; width: 10px; height: 18px;
+  background: var(--green); box-shadow: var(--glow);
+  pointer-events: none; z-index: 9997; mix-blend-mode: screen;
+  animation: blink 0.75s step-end infinite;
+}
+
+/* ── Level badge ── */
+@keyframes lvlAnim { 0%{opacity:0;transform:scale(0.7)} 40%{opacity:1;transform:scale(1.05)} 100%{opacity:1;transform:scale(1)} }
+.lvl-anim { animation: lvlAnim 0.5s forwards; }
+</style>
+</head>
+<body>
+<div id="crt">
+
+<div id="cur"></div>
+<div id="flash"></div>
+<div id="comboPopup"></div>
+
+<!-- BOOT -->
+<div id="boot" class="screen active">
+  <pre id="bootText"></pre>
+</div>
+
+<!-- MENU -->
+<div id="menu" class="screen">
+  <pre class="ascii-pre">
+ ████████╗███████╗██████╗ ███╗   ███╗██╗███╗   ██╗ █████╗ ██╗
+    ██╔══╝██╔════╝██╔══██╗████╗ ████║██║████╗  ██║██╔══██╗██║
+    ██║   █████╗  ██████╔╝██╔████╔██║██║██╔██╗ ██║███████║██║
+    ██║   ██╔══╝  ██╔══██╗██║╚██╔╝██║██║██║╚██╗██║██╔══██║██║
+    ██║   ███████╗██║  ██║██║ ╚═╝ ██║██║██║ ╚████║██║  ██║███████╗
+    ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝╚══════╝</pre>
+  <h1>HACKER</h1>
+  <div class="tagline">// NEXUS-7 INTRUSION SYSTEM v2.0 //</div>
+  <div class="menu-btns">
+    <button onclick="startGame()">[ CONNECT ]</button>
+    <button onclick="showHighScores()">[ HIGH SCORES ]</button>
+  </div>
+  <div class="menu-hint">TYPE COMMANDS · TAB = HINT · 3 LIVES · 4 LEVELS</div>
+</div>
+
+<!-- HIGH SCORES -->
+<div id="highScores" class="screen">
+  <h1 style="font-size:3rem">HIGH SCORES</h1>
+  <table class="scores-table" id="scoresTable">
+    <tr><th>#</th><th>SCORE</th><th>LEVEL</th><th>DATE</th></tr>
+  </table>
+  <button onclick="showScreen(menuEl)" style="margin-top:18px;">[ BACK ]</button>
+</div>
+
+<!-- GAME OVER -->
+<div id="gameOver" class="screen">
+  <h1 style="font-size:3.5rem;color:#ff4444;text-shadow:0 0 15px #ff444488">CONNECTION LOST</h1>
+  <div class="stats-grid" id="statsGrid"></div>
+  <div class="menu-btns">
+    <button onclick="startGame()">[ RECONNECT ]</button>
+    <button onclick="showHighScores()">[ SCORES ]</button>
+  </div>
+</div>
+
+<!-- GAME -->
+<div id="game" class="screen">
+  <div class="hud">
+    <div class="hud-item">
+      <span class="hud-label">SCORE</span>
+      <span class="hud-value" id="scoreEl">0</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">COMBO</span>
+      <span class="hud-value" id="comboEl">x1</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">LEVEL</span>
+      <span class="hud-value" id="levelEl">1</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">TIME</span>
+      <span class="hud-value" id="timeEl">6</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">LIVES</span>
+      <div class="lives" id="livesEl">
+        <span class="life">♥</span>
+        <span class="life">♥</span>
+        <span class="life">♥</span>
+      </div>
+    </div>
+  </div>
+  <div class="timer-bar-wrap"><div class="timer-bar" id="timerBar"></div></div>
+  <div id="terminal"></div>
+  <div id="inputArea">
+    <span class="prompt-char">root@NEXUS-7:~#</span>
+    <input type="text" id="input" autocomplete="off" spellcheck="false" />
+    <span class="hint-key">[TAB] HINT -25</span>
+  </div>
+</div>
+
+</div>
+
+<script>
+/* ── DOM ── */
+const bootEl     = document.getElementById("boot");
+const bootTextEl = document.getElementById("bootText");
+const menuEl     = document.getElementById("menu");
+const gameEl     = document.getElementById("game");
+const gameOverEl = document.getElementById("gameOver");
+const hsEl       = document.getElementById("highScores");
+const terminal   = document.getElementById("terminal");
+const input      = document.getElementById("input");
+const scoreEl    = document.getElementById("scoreEl");
+const comboEl    = document.getElementById("comboEl");
+const levelEl    = document.getElementById("levelEl");
+const timeEl     = document.getElementById("timeEl");
+const timerBar   = document.getElementById("timerBar");
+const livesEl    = document.getElementById("livesEl");
+const flashEl    = document.getElementById("flash");
+const comboPopup = document.getElementById("comboPopup");
+const curEl      = document.getElementById("cur");
+const statsGrid  = document.getElementById("statsGrid");
+const scoresTable= document.getElementById("scoresTable");
+
+/* ── Cursor ── */
+document.addEventListener("mousemove", e => {
+  curEl.style.left = (e.clientX - 5) + "px";
+  curEl.style.top  = (e.clientY - 9) + "px";
+});
+
+/* ── Audio ── */
+let audioCtx;
+function initAudio() {
+  if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+}
+function beep(freq, type, dur, vol=0.25) {
+  if (!audioCtx) return;
+  try {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch(e) {}
+}
+const sfx = {
+  ok:     () => { beep(440,"square",0.07,0.2); setTimeout(()=>beep(660,"square",0.1,0.2),75); setTimeout(()=>beep(880,"square",0.13,0.15),175); },
+  fail:   () => { beep(220,"sawtooth",0.18,0.3); setTimeout(()=>beep(160,"sawtooth",0.22,0.25),100); },
+  type:   () => beep(700+Math.random()*500,"square",0.025,0.07),
+  hint:   () => beep(320,"sine",0.1,0.15),
+  lvlup:  () => [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,"square",0.18,0.22),i*90)),
+  danger: () => beep(330,"square",0.07,0.06),
+};
+
+/* ── Commands by tier ── */
+const tiers = {
+  1: ["access","scan","ping","login","trace","probe","bypass","inject","query","exec","chmod","grep"],
+  2: ["decrypt_node","override_auth","brute_force","bypass_firewall","inject_payload",
+      "scan_subnet","exploit_vuln","dump_memory","spoof_mac","pivot_host","shell_spawn","pwn_root"],
+  3: ["exec -force firewall","override_protocol --silent","decrypt_node --keyfile=rsa4096",
+      "inject --payload=shellcode","spoof -t 192.168.1.1 -m bypass","dump_process --pid=8472",
+      "escalate_priv --sudo --nopass","exfil_data --encrypt --chunk=4k","rootkit_install --persist"],
+  4: ["exec -force firewall --bypass-ids --silent 2>/dev/null",
+      "decrypt_node --keyfile=/etc/shadow --algo=aes256 -v",
+      "pivot -h 10.0.0.1 -p 4444 --proto=tcp --shell=/bin/bash",
+      "inject --payload=reverse_shell --encoder=xor --key=0xDEADBEEF",
+      "privilege_escalate --cve=2024-1337 --kernel=6.1.0 --root"]
+};
+
+/* ── State ── */
+let score=0, combo=1, maxCombo=1, lives=3, level=1;
+let cmdsDone=0, correct=0, wrong=0, hintsUsed=0;
+let timeLeft=0, maxTime=6, rafId=null;
+let challenge=null, gameActive=false, dangerBeepPending=false;
+
+/* ── Screens ── */
+function showScreen(el) {
+  [bootEl,menuEl,gameEl,gameOverEl,hsEl].forEach(s=>s.classList.remove("active"));
+  el.classList.add("active");
+}
+
+/* ── Print ── */
+function print(txt, cls="") {
+  const d = document.createElement("div");
+  d.className = "line " + cls;
+  d.textContent = txt;
+  terminal.appendChild(d);
+  terminal.scrollTop = terminal.scrollHeight;
+  return d;
+}
+
+/* ── Level logic ── */
+function calcLevel(n) {
+  if (n < 8)  return 1;
+  if (n < 20) return 2;
+  if (n < 36) return 3;
+  return 4;
+}
+function getPool() {
+  if (level===1) return tiers[1];
+  if (level===2) return [...tiers[1],...tiers[2]];
+  if (level===3) return [...tiers[2],...tiers[3]];
+  return [...tiers[3],...tiers[4]];
+}
+function getMaxTime() { return Math.max(2,[7,5,4,3][level-1]); }
+
+/* ── Challenge generation ── */
+function genChallenge() {
+  const pool = getPool();
+  const cmd  = pool[Math.floor(Math.random()*pool.length)];
+
+  // Challenge types unlocked per level
+  const types = ["exact"];
+  if (level >= 2) types.push("fill");
+  if (level >= 3) types.push("sudo");
+
+  const type = types[Math.floor(Math.random()*types.length)];
+
+  let display, target;
+
+  if (type === "exact") {
+    display = cmd; target = cmd;
+  } else if (type === "fill") {
+    // Split preserving delimiters, blank a meaningful token
+    const parts = cmd.split(/(\s+|_|-)/);
+    const blankable = parts.reduce((acc,w,i) => {
+      if (w.length>2 && !/^[\s_\-]+$/.test(w) && !/^--/.test(w)) acc.push(i);
+      return acc;
+    }, []);
+    if (blankable.length===0) { display=cmd; target=cmd; }
+    else {
+      const idx = blankable[Math.floor(Math.random()*blankable.length)];
+      const word = parts[idx];
+      const clone = [...parts];
+      clone[idx] = `[${word.toUpperCase()}]`;
+      display = clone.join("");
+      target  = word;
+    }
+  } else {
+    // sudo: prepend "sudo "
+    display = "sudo " + cmd;
+    target  = "sudo " + cmd;
+  }
+
+  return { type, display, target, cmd };
+}
+
+/* ── New challenge ── */
+function newChallenge() {
+  if (!gameActive) return;
+
+  const newLv = calcLevel(cmdsDone);
+  if (newLv > level) {
+    level = newLv;
+    levelEl.textContent = level;
+    print("─────────────────────────────────────────", "sep");
+    print(`  ◆ LEVEL ${level} UNLOCKED — SECURITY TIGHTENS ◆`, "lvlup");
+    print("─────────────────────────────────────────", "sep");
+    sfx.lvlup();
+  }
+
+  challenge = genChallenge();
+  cmdsDone++;
+
+  const badges = {exact:"EXECUTE COMMAND", fill:"COMPLETE THE COMMAND", sudo:"ESCALATE & EXECUTE"};
+  print(`[${badges[challenge.type]}]`, "hint");
+  print("> " + challenge.display, "chal");
+  if (challenge.type==="fill") {
+    print(`  fill in the blank  (${challenge.target.length} chars)`, "hint");
+  }
+
+  startTimer();
+  input.focus();
+}
+
+/* ── Timer ── */
+function startTimer() {
+  cancelAnimationFrame(rafId);
+  dangerBeepPending = false;
+  maxTime = getMaxTime();
+  timeLeft = maxTime;
+  timeEl.textContent = timeLeft;
+  timeEl.className = "hud-value";
+  timerBar.style.width = "100%";
+  timerBar.className = "timer-bar";
+
+  const t0 = Date.now(), total = maxTime*1000;
+  function tick() {
+    if (!gameActive) return;
+    const elapsed = Date.now()-t0;
+    const frac = Math.max(0, 1-elapsed/total);
+    timerBar.style.width = (frac*100)+"%";
+
+    // bar color
+    if (frac < 0.25)      timerBar.className = "timer-bar danger";
+    else if (frac < 0.5)  timerBar.className = "timer-bar warning";
+    else                  timerBar.className = "timer-bar";
+
+    // digit
+    const secs = Math.ceil(frac*maxTime);
+    if (secs !== timeLeft) {
+      timeLeft = secs;
+      timeEl.textContent = secs;
+      if (frac < 0.25)     timeEl.className = "hud-value danger";
+      else if (frac < 0.5) timeEl.className = "hud-value warning";
+      else                 timeEl.className = "hud-value";
+      if (frac < 0.25 && !dangerBeepPending) { dangerBeepPending=true; sfx.danger(); }
+    }
+
+    if (elapsed >= total) { onTimeout(); return; }
+    rafId = requestAnimationFrame(tick);
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function onTimeout() {
+  cancelAnimationFrame(rafId);
+  wrong++;
+  combo = 1;
+  updateHUD();
+  print(`TIMEOUT — answer was: ${challenge.target}`, "err");
+  sfx.fail(); flash("#2a0000"); glitch();
+  loseLife();
+}
+
+/* ── Lives ── */
+function loseLife() {
+  lives--;
+  livesEl.querySelectorAll(".life").forEach((h,i)=>h.classList.toggle("dead",i>=lives));
+  if (lives<=0) { setTimeout(endGame,500); }
+  else          { setTimeout(newChallenge,700); }
+}
+
+/* ── Success ── */
+function onSuccess() {
+  cancelAnimationFrame(rafId);
+  const base   = [10,20,35,60][level-1];
+  const tBonus = Math.ceil((timeLeft/maxTime)*base);
+  const pts    = (base+tBonus)*combo;
+  score += pts;
+  correct++;
+  combo++;
+  maxCombo = Math.max(maxCombo,combo);
+  updateHUD();
+  print(`ACCESS GRANTED  [+${pts} pts]`, "ok");
+  if (combo>2) {
+    print(`  COMBO x${combo}!`, "combo");
+    showCombo(`x${combo}`);
+  }
+  sfx.ok(); flash("#001a00");
+  setTimeout(newChallenge,450);
+}
+
+/* ── Fail ── */
+function onFail() {
+  cancelAnimationFrame(rafId);
+  wrong++;
+  combo=1; updateHUD();
+  print(`ACCESS DENIED — expected: ${challenge.target}`, "err");
+  sfx.fail(); flash("#2a0000"); glitch();
+  loseLife();
+}
+
+/* ── Input ── */
+input.addEventListener("keydown", e=>{
+  if (!gameActive) return;
+  if (e.key==="Tab") { e.preventDefault(); giveHint(); return; }
+  if (e.key==="Enter") {
+    const v = input.value.trim();
+    if (!v) return;
+    print(`root@NEXUS-7:~# ${v}`, "typed");
+    if (v === challenge.target) onSuccess();
+    else onFail();
+    input.value="";
+    return;
+  }
+  if (e.key.length===1) sfx.type();
+});
+
+/* ── Hint ── */
+function giveHint() {
+  if (score<25) { print("INSUFFICIENT CREDITS FOR HINT (-25 required)", "err"); return; }
+  score-=25; hintsUsed++; sfx.hint(); updateHUD();
+  const typed=input.value, next=challenge.target[typed.length]||challenge.target[0];
+  print(`HINT → next char: "${next}"  (-25 pts)`, "hint");
+}
+
+/* ── Effects ── */
+function flash(c) {
+  flashEl.style.background=c; flashEl.style.opacity="1";
+  setTimeout(()=>flashEl.style.opacity="0",130);
+}
+function glitch() {
+  const crt=document.getElementById("crt");
+  crt.classList.add("do-glitch");
+  setTimeout(()=>crt.classList.remove("do-glitch"),350);
+}
+function showCombo(t) {
+  comboPopup.textContent=t; comboPopup.className="";
+  void comboPopup.offsetWidth;
+  comboPopup.className="combo-show";
+}
+
+/* ── HUD ── */
+function updateHUD() {
+  scoreEl.textContent=score;
+  comboEl.textContent=`x${combo}`;
+  levelEl.textContent=level;
+}
+
+/* ── High scores ── */
+function saveScore() {
+  try {
+    let s=JSON.parse(localStorage.getItem("th2_scores")||"[]");
+    s.push({score,level,date:new Date().toLocaleDateString()});
+    s.sort((a,b)=>b.score-a.score);
+    localStorage.setItem("th2_scores",JSON.stringify(s.slice(0,10)));
+  } catch(e){}
+}
+function showHighScores() {
+  try {
+    const rows=JSON.parse(localStorage.getItem("th2_scores")||"[]");
+    scoresTable.innerHTML=`<tr><th>#</th><th>SCORE</th><th>LEVEL</th><th>DATE</th></tr>`;
+    if (!rows.length) {
+      scoresTable.innerHTML+=`<tr><td colspan="4" style="color:var(--green-dim);padding-top:12px;text-align:center">NO RECORDS FOUND</td></tr>`;
+    } else {
+      rows.forEach((r,i)=>{
+        const tr=document.createElement("tr");
+        if(i===0) tr.className="top";
+        tr.innerHTML=`<td class="rank">${i+1}</td><td>${r.score}</td><td>${r.level}</td><td style="color:var(--green-dim);font-size:0.78rem">${r.date}</td>`;
+        scoresTable.appendChild(tr);
+      });
+    }
+  } catch(e){}
+  showScreen(hsEl);
+}
+
+/* ── Game over ── */
+function endGame() {
+  gameActive=false; cancelAnimationFrame(rafId);
+  saveScore();
+  const acc = cmdsDone>1 ? Math.round((correct/(cmdsDone-1))*100) : 0;
+  statsGrid.innerHTML=`
+    <div><div class="stat-label">FINAL SCORE</div><div class="stat-value">${score}</div></div>
+    <div><div class="stat-label">LEVEL</div><div class="stat-value">${level}</div></div>
+    <div><div class="stat-label">MAX COMBO</div><div class="stat-value">x${maxCombo}</div></div>
+    <div><div class="stat-label">CORRECT</div><div class="stat-value">${correct}</div></div>
+    <div><div class="stat-label">ACCURACY</div><div class="stat-value">${acc}%</div></div>
+    <div><div class="stat-label">HINTS</div><div class="stat-value">${hintsUsed}</div></div>
+  `;
+  showScreen(gameOverEl);
+}
+
+/* ── Start game ── */
+function startGame() {
+  initAudio();
+  score=0; combo=1; maxCombo=1; lives=3; level=1;
+  cmdsDone=0; correct=0; wrong=0; hintsUsed=0;
+  terminal.innerHTML=""; input.value=""; gameActive=true;
+  livesEl.querySelectorAll(".life").forEach(h=>h.classList.remove("dead"));
+  updateHUD();
+  showScreen(gameEl);
+
+  print("Establishing encrypted tunnel...", "sys");
+  print("Resolving target: NEXUS-7 mainframe [93.184.216.119]", "sys");
+  print("Bypassing intrusion detection system...", "sys");
+  print("─────────────────────────────────────────", "sep");
+  print("CONNECTION ESTABLISHED — SHELL ACTIVE", "ok");
+  print("Type commands exactly to proceed through security layers.", "sys");
+  print("Fill-in challenges unlock at Level 2. [TAB] = hint (-25 pts).", "hint");
+  print("─────────────────────────────────────────", "sep");
+  print("", "");
+
+  setTimeout(newChallenge, 900);
+  input.focus();
+}
+
+/* ── Boot sequence ── */
+const BOOT = [
+  "BIOS v3.14 ..................... OK",
+  "Memory check: 131072K .......... OK",
+  "Loading kernel ................. OK",
+  "Mounting encrypted volumes ..... OK",
+  "Starting network stack ......... OK",
+  "Firewall: ACTIVE ............... OK",
+  "IDS/IPS module loaded .......... OK",
+  "AI threat detection: RUNNING ... OK",
+  "",
+  "  ████████╗███████╗██████╗ ███╗   ███╗██╗███╗   ██╗ █████╗ ██╗",
+  "     ██╔══╝██╔════╝██╔══██╗████╗ ████║██║████╗  ██║██╔══██╗██║",
+  "     ██║   █████╗  ██████╔╝██╔████╔██║██║██╔██╗ ██║███████║██║",
+  "     ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝╚══════╝",
+  "",
+  "  TERMINAL HACKER OS v2.0 — NEXUS SYSTEMS",
+  "  WARNING: Unauthorized access is monitored and prosecuted.",
+  "",
+  "  Initializing hack interface..."
+];
+
+(async function boot() {
+  showScreen(bootEl);
+  bootTextEl.textContent="";
+  for (const line of BOOT) {
+    await new Promise(r=>setTimeout(r, line.startsWith(" ")? 30 : Math.random()*60+30));
+    bootTextEl.textContent += line + "\n";
+  }
+  await new Promise(r=>setTimeout(r,700));
+  showScreen(menuEl);
+})();
+</script>
+</body>
+</html>
